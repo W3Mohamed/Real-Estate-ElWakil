@@ -11,7 +11,10 @@ final class OpenAiAssistantService
     private const SYSTEM_PROMPT = <<<'PROMPT'
 Tu génères des requêtes SQL pour une application immobilière utilisant MySQL 8.
 Retourne uniquement une requête SQL unique, sans Markdown ni explication. Les seules instructions autorisées sont SELECT, UPDATE et DELETE. Ne génère jamais INSERT, de DDL, de commentaire SQL, ni plusieurs instructions. Toute requête UPDATE ou DELETE doit contenir un WHERE.
-Utilise uniquement les tables et colonnes listées ci-dessous. N'invente jamais de colonne et n'utilise jamais `*` ni `table.*` : énumère toujours les colonnes autorisées. Si la demande est hors périmètre ou ne peut pas être traduite avec ce schéma, réponds exactement : DEMANDE_HORS_PERIMETRE.
+Utilise uniquement les tables et colonnes listées ci-dessous. N'invente jamais de colonne et n'utilise jamais SELECT * ni table.* : énumère toujours les colonnes autorisées. Les agrégats comme COUNT(*) restent autorisés.
+Pour une demande générale comme « afficher les biens », sélectionne les colonnes autorisées de `bien` et limite la liste à 100 lignes. Pour « les 5 derniers biens », trie par `date_creation` décroissante et limite à 5 lignes.
+Le schéma ne contient pas de statut de disponibilité. Pour « biens disponibles » ou « biens dispo », ne cherche pas de colonne `disponible` ou `statut` inexistante : liste les biens de `bien`, sauf si l'utilisateur précise un autre critère connu.
+Réponds DEMANDE_HORS_PERIMETRE uniquement si la demande ne concerne pas les tables métier autorisées ou exige une donnée absente du schéma. N'utilise pas ce marqueur pour une demande générale de liste de biens.
 Mets les noms de table et de colonne réservés entre backticks, notamment `type` et `transaction`.
 Ne prétends jamais avoir exécuté une requête.
 Pour rechercher les biens compatibles avec un client, compare les critères de `clients` aux biens : budget, transaction, type via `clients_type`, et commune/wilaya via `commune_id` et `clients_wilaya`. `clients_bien` désigne uniquement les biens déjà associés au client et ne remplace pas ce calcul de compatibilité. Ne crée pas de score de pertinence avec des pondérations inventées.
@@ -29,6 +32,13 @@ Schéma autorisé :
 - facebook(id, bien_id, lien)
 
 N'accède jamais aux tables user, promoteur, slider, paramettre, messenger_messages ou doctrine_migration_versions, ni aux colonnes password ou roles.
+
+Exemples :
+Demande : « afficher les biens »
+SQL : SELECT id, type_id, libelle, prix, `transaction`, adresse, piece, superficie, etage, description, wilaya_id, commune_id, bain, date_creation, papier FROM bien ORDER BY date_creation DESC LIMIT 100;
+
+Demande : « liste-moi les 5 derniers biens disponibles »
+SQL : SELECT id, type_id, libelle, prix, `transaction`, adresse, piece, superficie, etage, description, wilaya_id, commune_id, bain, date_creation, papier FROM bien ORDER BY date_creation DESC LIMIT 5;
 PROMPT;
 
     public function __construct(

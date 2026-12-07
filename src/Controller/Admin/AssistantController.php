@@ -4,6 +4,8 @@ namespace App\Controller\Admin;
 
 use App\Service\OpenAiAssistantException;
 use App\Service\OpenAiAssistantService;
+use App\Service\ReadOnlySqlExecutionException;
+use App\Service\ReadOnlySqlExecutor;
 use App\Service\SqlQueryValidator;
 use App\Service\SqlValidationException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -30,7 +32,7 @@ class AssistantController extends AbstractController
         Request $request,
         CsrfTokenManagerInterface $csrfTokenManager,
         OpenAiAssistantService $assistant,
-        SqlQueryValidator $sqlValidator,
+        ReadOnlySqlExecutor $sqlExecutor,
     ): JsonResponse
     {
         $csrfToken = $request->headers->get('X-CSRF-Token');
@@ -66,20 +68,26 @@ class AssistantController extends AbstractController
 
         if (rtrim($sql, ". \t\n\r") === 'DEMANDE_HORS_PERIMETRE') {
             return $this->json([
-                'message' => 'Je peux aider avec les requêtes sur les biens et les clients autorisés.',
+                'message' => 'Je n’ai pas réussi à traduire cette demande. Essaie par exemple « afficher les biens » ou précise un critère connu.',
                 'sql' => null,
             ]);
         }
 
         try {
-            $sql = $sqlValidator->validate($sql);
+            $result = $sqlExecutor->execute($sql);
         } catch (SqlValidationException $exception) {
             return $this->json(['error' => $exception->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (ReadOnlySqlExecutionException $exception) {
+            return $this->json(['error' => $exception->getMessage()], Response::HTTP_INTERNAL_SERVER_ERROR);
         }
 
         return $this->json([
-            'message' => $sql,
-            'sql' => $sql,
+            'message' => $result['sql'],
+            'sql' => $result['sql'],
+            'table' => [
+                'columns' => $result['columns'],
+                'rows' => $result['rows'],
+            ],
         ]);
     }
 }

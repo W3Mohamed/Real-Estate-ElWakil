@@ -22,6 +22,38 @@ class SqlQueryValidatorTest extends TestCase
         self::assertSame($sql, (new SqlQueryValidator())->validate($sql));
     }
 
+    public function testAcceptsClientAndPropertyMatchingCriteria(): void
+    {
+        $sql = 'SELECT b.id, b.libelle, b.prix FROM bien AS b '
+            .'JOIN clients AS c ON c.id = 4 '
+            .'LEFT JOIN clients_type AS ct ON ct.clients_id = c.id AND ct.type_id = b.type_id '
+            .'LEFT JOIN clients_wilaya AS cw ON cw.clients_id = c.id AND cw.wilaya_id = b.wilaya_id '
+            .'WHERE b.prix BETWEEN c.budjet_min AND c.budjet_max '
+            .'AND b.`transaction` = c.`transaction` '
+            .'AND (c.commune_id = b.commune_id OR cw.clients_id IS NOT NULL) '
+            .'AND ct.clients_id IS NOT NULL '
+            .'ORDER BY b.date_creation DESC';
+
+        self::assertSame($sql, (new SqlQueryValidator())->validate($sql));
+    }
+
+    public function testAcceptsSafeAggregateFunctions(): void
+    {
+        $sql = 'SELECT COUNT(*) AS total FROM bien';
+
+        self::assertSame($sql, (new SqlQueryValidator())->validate($sql));
+    }
+
+    public function testAcceptsInPredicateForClientPropertyTypes(): void
+    {
+        $sql = "SELECT COUNT(*) FROM clients AS c "
+            ."JOIN clients_type AS ct ON ct.clients_id = c.id "
+            ."JOIN `type` AS t ON t.id = ct.type_id "
+            ."WHERE c.`transaction` = 'achat' AND t.libelle IN ('villa', 'appartement')";
+
+        self::assertSame($sql, (new SqlQueryValidator())->validate($sql));
+    }
+
     public function testAcceptsWritesOnlyWhenTargetingOneAllowedTableWithAWhereClause(): void
     {
         $validator = new SqlQueryValidator();
@@ -54,9 +86,13 @@ class SqlQueryValidatorTest extends TestCase
             'multiple statements' => ['SELECT id FROM bien; DELETE FROM bien WHERE id = 1'],
             'sql comment' => ['SELECT id FROM bien -- comment'],
             'unsafe function' => ['SELECT SLEEP(5) FROM bien'],
+            'outfile' => ["SELECT id INTO OUTFILE 'export.txt' FROM bien"],
+            'database-qualified identifier' => ['SELECT bien.bien.id FROM bien'],
             'subquery' => ['SELECT id FROM bien WHERE id IN (SELECT id FROM clients)'],
+            'union' => ['SELECT id FROM bien UNION SELECT id FROM clients'],
             'update without where' => ['UPDATE bien SET prix = 40000'],
             'delete without where' => ['DELETE FROM bien'],
+            'write to read-only table' => ["UPDATE images SET image = 'x' WHERE id = 1"],
             'insert' => ['INSERT INTO bien (libelle) VALUES (\'test\')'],
         ];
     }

@@ -48,7 +48,19 @@ final class SqlQueryValidator
         'month', 'now', 'nullif', 'round', 'sum', 'timestampdiff', 'upper', 'year',
     ];
 
+    private const SQL_PREDICATE_KEYWORDS = ['in'];
+
     public function validate(string $sql): string
+    {
+        return $this->validateQuery($sql, false);
+    }
+
+    public function validateSelectOnly(string $sql): string
+    {
+        return $this->validateQuery($sql, true);
+    }
+
+    private function validateQuery(string $sql, bool $selectOnly): string
     {
         $sql = trim($sql);
         if ($sql === '') {
@@ -70,9 +82,15 @@ final class SqlQueryValidator
             $operation = 'select';
             $this->validateSelect($statement);
         } elseif ($statement instanceof UpdateStatement) {
+            if ($selectOnly) {
+                throw new SqlValidationException('Seules les requêtes SELECT peuvent être exécutées.');
+            }
             $operation = 'update';
             $this->validateUpdate($statement);
         } elseif ($statement instanceof DeleteStatement) {
+            if ($selectOnly) {
+                throw new SqlValidationException('Seules les requêtes SELECT peuvent être exécutées.');
+            }
             $operation = 'delete';
             $this->validateDelete($statement);
         } else {
@@ -305,6 +323,10 @@ final class SqlQueryValidator
             }
 
             if ($token->type === TokenType::Keyword && ($token->flags & Token::FLAG_KEYWORD_FUNCTION) !== 0) {
+                if (in_array(strtolower((string) $token->keyword), self::SQL_PREDICATE_KEYWORDS, true)) {
+                    continue;
+                }
+
                 $this->assertSafeFunction((string) $token->keyword);
                 continue;
             }
