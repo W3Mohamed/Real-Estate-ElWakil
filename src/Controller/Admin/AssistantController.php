@@ -2,6 +2,10 @@
 
 namespace App\Controller\Admin;
 
+use App\Service\OpenAiAssistantException;
+use App\Service\OpenAiAssistantService;
+use App\Service\SqlQueryValidator;
+use App\Service\SqlValidationException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -22,7 +26,12 @@ class AssistantController extends AbstractController
     }
 
     #[Route('/message', name: 'app_admin_assistant_message', methods: ['POST'])]
-    public function message(Request $request, CsrfTokenManagerInterface $csrfTokenManager): JsonResponse
+    public function message(
+        Request $request,
+        CsrfTokenManagerInterface $csrfTokenManager,
+        OpenAiAssistantService $assistant,
+        SqlQueryValidator $sqlValidator,
+    ): JsonResponse
     {
         $csrfToken = $request->headers->get('X-CSRF-Token');
         if (!is_string($csrfToken) || !$csrfTokenManager->isTokenValid(new CsrfToken('assistant_message', $csrfToken))) {
@@ -49,17 +58,28 @@ class AssistantController extends AbstractController
             return $this->json(['error' => 'Le message ne peut pas dépasser 1000 caractères.'], Response::HTTP_BAD_REQUEST);
         }
 
-        $response = ['message' => $message];
-        if (stripos($message, 'tableau') !== false) {
-            $response['table'] = [
-                'columns' => ['Bien', 'Prix'],
-                'rows' => [
-                    ['Appartement', '12 000 000 DA'],
-                    ['Villa', '25 000 000 DA'],
-                ],
-            ];
+        try {
+            $sql = $assistant->generateSql($message);
+        } catch (OpenAiAssistantException $exception) {
+            return $this->json(['error' => $exception->getMessage()], Response::HTTP_BAD_GATEWAY);
         }
 
-        return $this->json($response);
+        if (rtrim($sql, ". \t\n\r") === 'DEMANDE_HORS_PERIMETRE') {
+            return $this->json([
+                'message' => 'Je peux aider avec les requêtes sur les biens et les clients autorisés.',
+                'sql' => null,
+            ]);
+        }
+
+        try {
+            $sql = $sqlValidator->validate($sql);
+        } catch (SqlValidationException $exception) {
+            return $this->json(['error' => $exception->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        return $this->json([
+            'message' => $sql,
+            'sql' => $sql,
+        ]);
     }
 }
