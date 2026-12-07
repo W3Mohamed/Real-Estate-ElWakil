@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Assistant immobilier</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root {
+            color-scheme: light;
+            --assistant-accent: #1769aa;
+            --assistant-border: #e3e9ef;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #f5f7fa;
+            color: #1d2939;
+        }
+
+        .chat-shell {
+            max-width: 960px;
+        }
+
+        .page-heading {
+            margin-bottom: 1.25rem;
+        }
+
+        .page-eyebrow {
+            color: var(--assistant-accent);
+            font-size: .75rem;
+            font-weight: 700;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+        }
+
+        .assistant-card {
+            overflow: hidden;
+            border: 1px solid var(--assistant-border);
+            border-radius: 1rem;
+        }
+
+        .assistant-card-header {
+            background: #fff;
+            border-bottom: 1px solid var(--assistant-border);
+        }
+
+        .assistant-status {
+            color: #16804a;
+            font-size: .875rem;
+        }
+
+        #chat-messages {
+            min-height: 340px;
+            max-height: 64vh;
+            overflow-y: auto;
+            padding: clamp(1rem, 3vw, 1.75rem);
+            background: #f8fafc;
+        }
+
+        .chat-bubble {
+            max-width: min(82%, 680px);
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            line-height: 1.5;
+            box-shadow: 0 2px 8px rgb(16 24 40 / 5%);
+        }
+
+        .chat-bubble-user {
+            margin-left: auto;
+            background: var(--assistant-accent);
+            color: #fff;
+        }
+
+        .chat-bubble-assistant {
+            margin-right: auto;
+            border: 1px solid var(--assistant-border);
+            background: #fff;
+            color: #212529;
+        }
+
+        .chat-bubble-error {
+            margin-right: auto;
+            border: 1px solid #f1bfc3;
+            background: #f8d7da;
+            color: #842029;
+        }
+
+        .bubble-label {
+            display: block;
+            margin-bottom: .35rem;
+            font-size: .75rem;
+            font-weight: 700;
+            opacity: .8;
+        }
+
+        .chat-table-bubble {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            overflow-x: auto;
+            align-self: stretch;
+        }
+
+        .chat-table-bubble table {
+            width: 100%;
+            table-layout: fixed;
+        }
+
+        .chat-table-bubble th,
+        .chat-table-bubble td {
+            overflow-wrap: anywhere;
+            vertical-align: middle;
+        }
+
+        .assistant-composer {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: .75rem;
+            align-items: end;
+        }
+
+        #chat-input {
+            min-height: 48px;
+            max-height: 180px;
+            resize: vertical;
+        }
+
+        #send-button {
+            min-height: 48px;
+            padding-inline: 1.25rem;
+        }
+
+        @media (max-width: 575.98px) {
+            .chat-shell {
+                padding-top: 1.25rem !important;
+                padding-bottom: 1.25rem !important;
+            }
+
+            .chat-bubble {
+                max-width: 94%;
+            }
+
+            .chat-table-bubble {
+                max-width: 100%;
+            }
+
+            .assistant-composer {
+                grid-template-columns: 1fr;
+            }
+
+            #send-button {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+<main class="container py-5 chat-shell">
+    <div class="page-heading d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+        <div>
+            <div class="page-eyebrow mb-1">Espace administrateur</div>
+            <h1 class="h3 mb-1">Assistant immobilier</h1>
+            <p class="text-secondary mb-0">Posez une question en français pour commencer.</p>
+        </div>
+        <a class="btn btn-outline-secondary" href="/admin">Retour à l’administration</a>
+    </div>
+
+    <section class="card assistant-card shadow-sm" aria-label="Discussion avec l’assistant">
+        <div class="assistant-card-header px-3 px-md-4 py-3 d-flex justify-content-between align-items-center">
+            <span class="fw-semibold">Conversation</span>
+            <span class="assistant-status"><span aria-hidden="true">●</span> Prêt</span>
+        </div>
+        <div id="chat-messages" class="card-body d-flex flex-column gap-3" role="log" aria-live="polite">
+            <div class="chat-bubble chat-bubble-assistant rounded-3 p-3">
+                <span class="bubble-label">Assistant</span>
+                <span>Bonjour ! Écrivez un message pour commencer.</span>
+            </div>
+        </div>
+
+        <div class="card-footer bg-white p-3 p-md-4">
+            <form id="chat-form" data-csrf-token="{{ csrf_token('assistant_message') }}">
+                <label for="chat-input" class="visually-hidden">Votre message</label>
+                <div class="assistant-composer">
+                    <textarea
+                        id="chat-input"
+                        class="form-control"
+                        rows="2"
+                        maxlength="1000"
+                        placeholder="Écrivez votre message…"
+                        required
+                    ></textarea>
+                    <button id="send-button" class="btn btn-primary" type="submit">Envoyer</button>
+                </div>
+                <div class="form-text mt-2">Entrée pour envoyer · Maj+Entrée pour aller à la ligne</div>
+            </form>
+        </div>
+    </section>
+</main>
+
+<script>
+    const form = document.querySelector('#chat-form');
+    const input = document.querySelector('#chat-input');
+    const sendButton = document.querySelector('#send-button');
+    const messages = document.querySelector('#chat-messages');
+    const csrfToken = form.dataset.csrfToken;
+
+    function appendBubble(kind, text) {
+        const bubble = document.createElement('div');
+        bubble.classList.add('chat-bubble', 'rounded-3', 'p-3');
+        bubble.classList.add(`chat-bubble-${kind}`);
+
+        const label = document.createElement('span');
+        label.classList.add('bubble-label');
+        label.textContent = kind === 'user' ? 'Vous' : (kind === 'error' ? 'Erreur' : 'Assistant');
+
+        const content = document.createElement('span');
+        content.textContent = text;
+        bubble.append(label, content);
+        messages.appendChild(bubble);
+        messages.scrollTop = messages.scrollHeight;
+    }
+
+    function appendTable(tableData) {
+        if (!Array.isArray(tableData.columns) || !Array.isArray(tableData.rows)) {
+            return;
+        }
+
+        const wrapper = document.createElement('div');
+        wrapper.classList.add('chat-bubble', 'chat-bubble-assistant', 'chat-table-bubble', 'rounded-3', 'p-3', 'table-responsive');
+        const label = document.createElement('div');
+        label.classList.add('bubble-label');
+        label.textContent = 'Résultats';
+
+        const table = document.createElement('table');
+        table.classList.add('table', 'table-sm', 'table-bordered', 'mb-0', 'bg-white');
+        table.setAttribute('aria-label', 'Résultats de la réponse');
+        const head = document.createElement('thead');
+        head.classList.add('table-light');
+        const headerRow = document.createElement('tr');
+
+        tableData.columns.forEach((column) => {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            cell.textContent = String(column);
+            headerRow.appendChild(cell);
+        });
+        head.appendChild(headerRow);
+        table.appendChild(head);
+
+        const body = document.createElement('tbody');
+        tableData.rows.forEach((row) => {
+            if (!Array.isArray(row)) {
+                return;
+            }
+
+            const tableRow = document.createElement('tr');
+            row.forEach((value) => {
+                const cell = document.createElement('td');
+                cell.textContent = String(value);
+                tableRow.appendChild(cell);
+            });
+            body.appendChild(tableRow);
+        });
+        table.appendChild(body);
+            wrapper.appendChild(label);
+        wrapper.appendChild(table);
+        messages.appendChild(wrapper);
+        messages.scrollTop = messages.scrollHeight;
+    }
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const message = input.value;
+        if (message.trim() === '') {
+            return;
+        }
+
+        appendBubble('user', message);
+        input.value = '';
+        sendButton.disabled = true;
+
+        try {
+            const response = await fetch('{{ path('app_admin_assistant_message') }}', {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrfToken
+                },
+                body: JSON.stringify({ message })
+            });
+            const data = await response.json();
+
+            if (!response.ok) {
+                appendBubble('error', data.error || 'Une erreur est survenue.');
+                return;
+            }
+
+            appendBubble('assistant', data.message);
+            if (data.table) {
+                appendTable(data.table);
+            }
+        } catch (error) {
+            appendBubble('error', 'Impossible de contacter le serveur. Réessayez.');
+        } finally {
+            sendButton.disabled = false;
+            input.focus();
+        }
+    });
+
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            form.requestSubmit();
+        }
+    });
+</script>
+</body>
+</html>
