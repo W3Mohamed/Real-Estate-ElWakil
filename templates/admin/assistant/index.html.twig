@@ -98,19 +98,41 @@
             width: 100%;
             max-width: 100%;
             min-width: 0;
-            overflow-x: auto;
+            flex: 0 0 auto;
+            overflow: hidden;
             align-self: stretch;
         }
 
-        .chat-table-bubble table {
+        .results-scroll {
             width: 100%;
-            table-layout: fixed;
+            min-height: 180px;
+            max-height: min(52vh, 360px);
+            overflow: auto;
+            border: 1px solid var(--assistant-border);
+            border-radius: .5rem;
+            overscroll-behavior: contain;
+            scrollbar-gutter: stable;
+            -webkit-overflow-scrolling: touch;
         }
 
-        .chat-table-bubble th,
-        .chat-table-bubble td {
+        .results-table {
+            margin-bottom: 0;
+            table-layout: auto;
+        }
+
+        .results-table th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: #f1f5f9;
+        }
+
+        .results-table th,
+        .results-table td {
+            min-width: 140px;
+            max-width: 320px;
             overflow-wrap: anywhere;
-            vertical-align: middle;
+            vertical-align: top;
         }
 
         .assistant-composer {
@@ -227,16 +249,27 @@
         }
 
         const wrapper = document.createElement('div');
-        wrapper.classList.add('chat-bubble', 'chat-bubble-assistant', 'chat-table-bubble', 'rounded-3', 'p-3', 'table-responsive');
-        const label = document.createElement('div');
-        label.classList.add('bubble-label');
+        wrapper.classList.add('chat-bubble', 'chat-bubble-assistant', 'chat-table-bubble', 'rounded-3', 'p-3');
+
+        const heading = document.createElement('div');
+        heading.classList.add('d-flex', 'justify-content-between', 'align-items-center', 'gap-2', 'mb-2');
+
+        const label = document.createElement('span');
+        label.classList.add('bubble-label', 'mb-0');
         label.textContent = 'Résultats';
 
+        const count = document.createElement('span');
+        count.classList.add('badge', 'text-bg-light', 'border', 'flex-shrink-0');
+        count.textContent = tableData.rows.length === 100
+            ? '100 lignes max.'
+            : `${tableData.rows.length} ${tableData.rows.length === 1 ? 'ligne' : 'lignes'}`;
+        heading.append(label, count);
+
         const table = document.createElement('table');
-        table.classList.add('table', 'table-sm', 'table-bordered', 'mb-0', 'bg-white');
+        table.classList.add('table', 'table-sm', 'table-striped', 'results-table', 'bg-white');
         table.setAttribute('aria-label', 'Résultats de la réponse');
+        table.style.minWidth = `${Math.max(560, tableData.columns.length * 160)}px`;
         const head = document.createElement('thead');
-        head.classList.add('table-light');
         const headerRow = document.createElement('tr');
 
         tableData.columns.forEach((column) => {
@@ -257,14 +290,27 @@
             const tableRow = document.createElement('tr');
             row.forEach((value) => {
                 const cell = document.createElement('td');
-                cell.textContent = String(value);
+                cell.textContent = value === null ? '—' : String(value);
                 tableRow.appendChild(cell);
             });
             body.appendChild(tableRow);
         });
         table.appendChild(body);
-            wrapper.appendChild(label);
-        wrapper.appendChild(table);
+
+        const scrollContainer = document.createElement('div');
+        scrollContainer.classList.add('results-scroll');
+        scrollContainer.setAttribute('tabindex', '0');
+        scrollContainer.setAttribute('role', 'region');
+        scrollContainer.setAttribute('aria-label', 'Tableau des résultats défilant');
+        scrollContainer.appendChild(table);
+
+        const hint = document.createElement('p');
+        hint.classList.add('form-text', 'mb-0', 'mt-2');
+        hint.textContent = 'Faites défiler dans le cadre pour parcourir toutes les lignes et colonnes.';
+
+        wrapper.appendChild(heading);
+        wrapper.appendChild(scrollContainer);
+        wrapper.appendChild(hint);
         messages.appendChild(wrapper);
         messages.scrollTop = messages.scrollHeight;
     }
