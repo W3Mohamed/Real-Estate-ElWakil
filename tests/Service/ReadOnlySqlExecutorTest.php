@@ -63,6 +63,33 @@ class ReadOnlySqlExecutorTest extends TestCase
         $executor->execute('SELECT id FROM bien LIMIT 5000');
     }
 
+    public function testExecutesAnAllowlistedUnionWithTheServerSideLimit(): void
+    {
+        $result = $this->createMock(Result::class);
+        $result->method('fetchAllNumeric')->willReturn([]);
+
+        $connection = $this->createMock(Connection::class);
+        $connection->expects(self::once())
+            ->method('executeQuery')
+            ->with(self::callback(static function (string $sql): bool {
+                $parser = new Parser($sql, true);
+                $statement = $parser->statements[0] ?? null;
+
+                return $statement instanceof SelectStatement
+                    && count($statement->union) === 1
+                    && $statement->limit !== null
+                    && (int) $statement->limit->rowCount === 100;
+            }))
+            ->willReturn($result);
+
+        $executor = new ReadOnlySqlExecutor($connection, new SqlQueryValidator());
+        $response = $executor->execute(
+            'SELECT b.id FROM bien AS b UNION ALL SELECT c.id FROM clients AS c',
+        );
+
+        self::assertStringContainsString('UNION ALL', strtoupper($response['sql']));
+    }
+
     public function testDoesNotExecuteUpdateStatements(): void
     {
         $connection = $this->createMock(Connection::class);

@@ -19,7 +19,9 @@ final class SqlQueryValidator
     private const TABLE_COLUMNS = [
         'bien' => [
             'id', 'type_id', 'libelle', 'prix', 'transaction', 'adresse', 'piece', 'superficie',
-            'etage', 'description', 'wilaya_id', 'commune_id', 'bain', 'telephone', 'date_creation', 'papier',
+            'etage', 'description', 'wilaya_id', 'commune_id', 'bain', 'telephone', 'youtube', 'insta',
+            'tiktok', 'whatsapp', 'viber', 'telegram', 'date_creation', 'latitude', 'longitude',
+            'google_maps_url', 'papier',
         ],
         'clients' => [
             'id', 'nom', 'telephone', 'budjet_min', 'budjet_max', 'commune_id', 'created_at', 'paiement', 'transaction',
@@ -27,11 +29,25 @@ final class SqlQueryValidator
         'clients_bien' => ['clients_id', 'bien_id'],
         'clients_type' => ['clients_id', 'type_id'],
         'clients_wilaya' => ['clients_id', 'wilaya_id'],
-        'commune' => ['id', 'code_postal', 'nom', 'wilaya_id'],
-        'wilaya' => ['id', 'code', 'nom'],
-        'type' => ['id', 'libelle', 'icon'],
-        'images' => ['id', 'bien_id', 'image'],
+        'commune' => ['id', 'wilaya_id', 'code_postal', 'nom'],
+        'doctrine_migration_versions' => ['version', 'executed_at', 'execution_time'],
         'facebook' => ['id', 'bien_id', 'lien'],
+        'images' => ['id', 'bien_id', 'image'],
+        'messenger_messages' => ['id', 'body', 'headers', 'queue_name', 'created_at', 'available_at', 'delivered_at'],
+        'paramettre' => [
+            'id', 'email', 'telephone', 'facebook', 'instagram', 'youtube', 'tiktok', 'adresse', 'horaires', 'google_maps',
+        ],
+        'promoteur' => [
+            'id', 'type_id', 'commune_id', 'nom', 'telephone', 'superficie_min', 'superficie_max', 'created_at',
+            'password', 'subscribed_at', 'duration', 'roles',
+        ],
+        'promoteur_wilaya' => ['promoteur_id', 'wilaya_id'],
+        'slider' => ['id', 'image', 'ordre'],
+        'type' => ['id', 'libelle', 'icon'],
+        'user' => [
+            'id', 'username', 'password', 'created_at', 'status', 'roles', 'subscribed_at', 'duration', 'type_duration',
+        ],
+        'wilaya' => ['id', 'code', 'nom'],
     ];
 
     private const UPDATE_TABLES = [
@@ -49,6 +65,7 @@ final class SqlQueryValidator
     ];
 
     private const SQL_PREDICATE_KEYWORDS = ['in'];
+    private const ALLOWED_UNION_TYPES = ['UNION', 'UNION ALL', 'UNION DISTINCT'];
 
     public function validate(string $sql): string
     {
@@ -79,9 +96,12 @@ final class SqlQueryValidator
 
         $statement = $parser->statements[0];
         if ($statement instanceof SelectStatement) {
-            $operation = 'select';
-            $this->validateSelect($statement);
-        } elseif ($statement instanceof UpdateStatement) {
+            $this->validateSelectQuery($parser, $statement);
+
+            return $sql;
+        }
+
+        if ($statement instanceof UpdateStatement) {
             if ($selectOnly) {
                 throw new SqlValidationException('Seules les requêtes SELECT peuvent être exécutées.');
             }
@@ -147,30 +167,6 @@ final class SqlQueryValidator
             $allowedIdentifiers[$alias] = true;
         }
 
-        if ($statement instanceof SelectStatement) {
-            foreach ($statement->expr as $expression) {
-                if (!$expression instanceof Expression) {
-                    continue;
-                }
-
-                $projection = trim((string) $expression->expr);
-                if (
-                    $expression->function === null
-                    && ($projection === '*' || str_ends_with($projection, '.*'))
-                ) {
-                    throw new SqlValidationException('SELECT * est interdit ; indique explicitement les colonnes souhaitées.');
-                }
-
-                if ($expression->alias !== null && $expression->alias !== '') {
-                    $alias = strtolower($expression->alias);
-                    if (in_array($alias, ['password', 'roles', 'user', 'promoteur'], true)) {
-                        throw new SqlValidationException('Cet alias de colonne n’est pas autorisé.');
-                    }
-                    $allowedIdentifiers[$alias] = true;
-                }
-            }
-        }
-
         foreach (self::SAFE_FUNCTIONS as $function) {
             $allowedIdentifiers[$function] = true;
         }
@@ -195,7 +191,6 @@ final class SqlQueryValidator
         if (
             $statement->into !== null
             || $statement->procedure !== null
-            || $statement->union !== []
             || ($statement->endOptions?->options ?? []) !== []
         ) {
             throw new SqlValidationException('Cette option SELECT n’est pas autorisée.');
@@ -206,6 +201,143 @@ final class SqlQueryValidator
                 throw new SqlValidationException('Cette option SELECT n’est pas autorisée.');
             }
         }
+    }
+
+    private function validateSelectQuery(Parser $parser, SelectStatement $statement): void
+    {
+        $branches = [$statement];
+        $ranges = [];
+        $unionBranches = $statement->union;
+
+        if ($unionBranches === []) {
+            $ranges[] = [
+                $statement->first ?? 0,
+                $statement->last ?? count($parser->list->tokens) - 1,
+            ];
+        } else {
+            $firstBranch = $unionBranches[0][1] ?? null;
+            if (!$firstBranch instanceof SelectStatement || !is_int($firstBranch->first)) {
+                throw new SqlValidationException('La requête UNION générée est invalide.');
+            }
+
+            $ranges[] = [$statement->first ?? 0, $firstBranch->first - 1];
+
+            foreach ($unionBranches as $index => $unionBranch) {
+                [$unionType, $branch] = $unionBranch;
+                if (
+                    !in_array($unionType, self::ALLOWED_UNION_TYPES, true)
+                    || !$branch instanceof SelectStatement
+                    || !is_int($branch->first)
+                    || !is_int($branch->last)
+                    || $branch->union !== []
+                ) {
+                    throw new SqlValidationException('Seules les variantes simples de UNION sont autorisées.');
+                }
+
+                $nextBranch = $unionBranches[$index + 1][1] ?? null;
+                $end = $nextBranch instanceof SelectStatement && is_int($nextBranch->first)
+                    ? $nextBranch->first - 1
+                    : $branch->last;
+
+                $branches[] = $branch;
+                $ranges[] = [$branch->first + 1, $end];
+            }
+        }
+
+        $columnCount = count($statement->expr);
+        foreach ($branches as $index => $branch) {
+            if (count($branch->expr) !== $columnCount) {
+                throw new SqlValidationException('Chaque branche de UNION doit sélectionner le même nombre de colonnes.');
+            }
+
+            $this->validateSelect($branch);
+            $this->validateSelectBranch($parser, $branch, $ranges[$index][0], $ranges[$index][1]);
+        }
+    }
+
+    private function validateSelectBranch(
+        Parser $parser,
+        SelectStatement $statement,
+        int $startIndex,
+        int $endIndex,
+    ): void {
+        $tableExpressions = $this->getTableExpressions($statement);
+        if ($tableExpressions === []) {
+            throw new SqlValidationException('La requête doit utiliser au moins une table autorisée.');
+        }
+
+        $tables = [];
+        $tableAliases = [];
+        $allowedTables = $this->getAllowedTables('select');
+        foreach ($tableExpressions as $expression) {
+            if (
+                !$expression instanceof Expression
+                || $expression->database !== null
+                || !is_string($expression->table)
+                || $expression->table === ''
+            ) {
+                throw new SqlValidationException('Les sous-requêtes et les tables qualifiées ne sont pas autorisées.');
+            }
+
+            $table = strtolower($expression->table);
+            if (!isset(self::TABLE_COLUMNS[$table]) || !isset($allowedTables[$table])) {
+                throw new SqlValidationException(sprintf('La table « %s » n’est pas autorisée pour cette opération.', $table));
+            }
+
+            $tables[$table] = true;
+            if ($expression->alias !== null && $expression->alias !== '') {
+                $alias = strtolower($expression->alias);
+                if (isset($tableAliases[$alias]) && $tableAliases[$alias] !== $table) {
+                    throw new SqlValidationException('Les alias de tables doivent être uniques.');
+                }
+                $tableAliases[$alias] = $table;
+            }
+        }
+
+        foreach ($tableAliases as $alias => $table) {
+            if (isset($tables[$alias]) && $alias !== $table) {
+                throw new SqlValidationException('Un alias ne peut pas masquer une autre table.');
+            }
+        }
+
+        $allowedIdentifiers = [];
+        foreach (array_keys($tables) as $table) {
+            foreach (self::TABLE_COLUMNS[$table] as $column) {
+                $allowedIdentifiers[$column] = true;
+            }
+            $allowedIdentifiers[$table] = true;
+        }
+        foreach (array_keys($tableAliases) as $alias) {
+            $allowedIdentifiers[$alias] = true;
+        }
+
+        foreach ($statement->expr as $expression) {
+            if (!$expression instanceof Expression) {
+                continue;
+            }
+
+            $projection = trim((string) $expression->expr);
+            if (
+                $expression->function === null
+                && ($projection === '*' || str_ends_with($projection, '.*'))
+            ) {
+                throw new SqlValidationException('SELECT * est interdit ; indique explicitement les colonnes souhaitées.');
+            }
+
+            if ($expression->alias !== null && $expression->alias !== '') {
+                $alias = strtolower($expression->alias);
+                if (in_array($alias, ['password', 'roles', 'user', 'promoteur'], true)) {
+                    throw new SqlValidationException('Cet alias de colonne n’est pas autorisé.');
+                }
+                $allowedIdentifiers[$alias] = true;
+            }
+        }
+
+        foreach (self::SAFE_FUNCTIONS as $function) {
+            $allowedIdentifiers[$function] = true;
+        }
+
+        $this->validateIdentifiers($parser, $allowedIdentifiers, $startIndex, $endIndex);
     }
 
     private function validateUpdate(UpdateStatement $statement): void
@@ -287,13 +419,23 @@ final class SqlQueryValidator
     /**
      * @param array<string, bool> $allowedIdentifiers
      */
-    private function validateIdentifiers(Parser $parser, array $allowedIdentifiers): void
+    private function validateIdentifiers(
+        Parser $parser,
+        array $allowedIdentifiers,
+        int $startIndex = 0,
+        ?int $endIndex = null,
+    ): void
     {
         $tokens = $parser->list->tokens;
+        $endIndex ??= count($tokens) - 1;
         $statementKeywords = ['SELECT', 'UPDATE', 'DELETE', 'INSERT', 'REPLACE', 'WITH'];
         $statementCount = 0;
 
         foreach ($tokens as $index => $token) {
+            if ($index < $startIndex || $index > $endIndex) {
+                continue;
+            }
+
             if ($token->type === TokenType::Comment) {
                 throw new SqlValidationException('Les commentaires SQL sont interdits.');
             }
