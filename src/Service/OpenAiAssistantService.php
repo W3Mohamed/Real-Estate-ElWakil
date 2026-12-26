@@ -24,7 +24,6 @@ Les colonnes `password` et `roles` sont autorisées uniquement si l'utilisateur 
 Schéma autorisé :
 - bien(id, type_id, libelle, prix, transaction, adresse, piece, superficie, etage, description, wilaya_id, commune_id, bain, telephone, youtube, insta, tiktok, whatsapp, viber, telegram, date_creation, latitude, longitude, google_maps_url, papier)
 - clients(id, nom, telephone, budjet_min, commune_id, budjet_max, created_at, paiement, transaction)
-- clients_bien(clients_id, bien_id)
 - clients_type(clients_id, type_id)
 - clients_wilaya(clients_id, wilaya_id)
 - commune(id, wilaya_id, code_postal, nom)
